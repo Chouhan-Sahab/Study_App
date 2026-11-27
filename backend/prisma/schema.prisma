@@ -1,0 +1,352 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  STUDENT
+}
+
+enum Visibility {
+  PUBLIC
+  PRIVATE
+  UNLISTED
+}
+
+enum PublishStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum UploadStatus {
+  PENDING
+  UPLOADING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(STUDENT)
+  bio          String?
+  avatarPath   String?
+  dailyGoalMin Int      @default(30)
+  autoplayNext Boolean  @default(false)
+  playbackSpeed Float   @default(1)
+  theme        String   @default("system")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  resetTokens      PasswordResetToken[]
+  videosUploaded   Video[]              @relation("UploadedBy")
+  watchProgress    WatchProgress[]
+  watchHistory     WatchHistory[]
+  bookmarks        Bookmark[]
+  notes            Note[]
+  favourites       Favourite[]
+  privateAccess    VideoAccess[]
+  feedback         Feedback[]
+  announcements    Announcement[]       @relation("AnnouncementAuthor")
+  quizAttempts     QuizAttempt[]
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Course {
+  id          String    @id @default(cuid())
+  title       String
+  slug        String    @unique
+  description String?
+  instructor  String?
+  published   Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  subjects    Subject[]
+  videos      Video[]
+}
+
+model Subject {
+  id          String    @id @default(cuid())
+  title       String
+  slug        String    @unique
+  description String?
+  icon        String    @default("BookOpen")
+  color       String    @default("#2563eb")
+  published   Boolean   @default(true)
+  courseId    String?
+  course      Course?   @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  chapters    Chapter[]
+  videos      Video[]
+}
+
+model Chapter {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  order       Int      @default(0)
+  subjectId   String
+  subject     Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  topics      Topic[]
+  videos      Video[]
+
+  @@index([subjectId, order])
+}
+
+model Topic {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  order       Int      @default(0)
+  chapterId   String
+  chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  videos      Video[]
+
+  @@index([chapterId, order])
+}
+
+model Video {
+  id              String        @id @default(cuid())
+  title           String
+  description     String?
+  instructor      String?
+  tags            String        @default("")
+  keywords        String        @default("")
+  visibility      Visibility    @default(PUBLIC)
+  status          PublishStatus @default(DRAFT)
+  scheduledAt     DateTime?
+  durationSec     Int?
+  thumbnailPath   String?
+  notesText       String?
+  viewCount       Int           @default(0)
+  courseId        String?
+  subjectId       String?
+  chapterId       String?
+  topicId         String?
+  uploadedById    String
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  publishedAt     DateTime?
+
+  course     Course?  @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  subject    Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapter    Chapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  topic      Topic?   @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  uploadedBy User     @relation("UploadedBy", fields: [uploadedById], references: [id])
+
+  variants    VideoVariant[]
+  subtitles   Subtitle[]
+  materials   Material[]
+  uploads     UploadJob[]
+  progress    WatchProgress[]
+  history     WatchHistory[]
+  bookmarks   Bookmark[]
+  notes       Note[]
+  favourites  Favourite[]
+  accessList  VideoAccess[]
+  quiz        Quiz?
+
+  @@index([status, visibility, createdAt])
+  @@index([subjectId])
+  @@index([title])
+}
+
+model VideoVariant {
+  id        String @id @default(cuid())
+  videoId   String
+  video     Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  quality   String
+  mimeType  String @default("video/mp4")
+  filePath  String
+  fileSize  Int
+  width     Int?
+  height    Int?
+  bitrate   Int?
+  isSource  Boolean @default(false)
+  createdAt DateTime @default(now())
+
+  @@unique([videoId, quality])
+}
+
+model Subtitle {
+  id        String @id @default(cuid())
+  videoId   String
+  video     Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  language  String
+  label     String
+  filePath  String
+  format    String
+  createdAt DateTime @default(now())
+}
+
+model Material {
+  id        String @id @default(cuid())
+  videoId   String
+  video     Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  title     String
+  filePath  String
+  mimeType  String
+  fileSize  Int
+  createdAt DateTime @default(now())
+}
+
+model UploadJob {
+  id          String       @id @default(cuid())
+  videoId     String?
+  video       Video?       @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  quality     String       @default("source")
+  status      UploadStatus @default(PENDING)
+  fileName    String
+  mimeType    String
+  totalSize   Int
+  received    Int          @default(0)
+  tempDir     String
+  finalPath   String?
+  error       String?
+  createdById String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model VideoAccess {
+  id        String @id @default(cuid())
+  videoId   String
+  userId    String
+  video     Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([videoId, userId])
+}
+
+model WatchProgress {
+  id           String   @id @default(cuid())
+  userId       String
+  videoId      String
+  positionSec  Float    @default(0)
+  durationSec  Float?
+  percent      Float    @default(0)
+  completed    Boolean  @default(false)
+  completedAt  DateTime?
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video        Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId])
+}
+
+model WatchHistory {
+  id         String   @id @default(cuid())
+  userId     String
+  videoId    String
+  watchedAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video      Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([userId, watchedAt])
+}
+
+model Bookmark {
+  id          String @id @default(cuid())
+  userId      String
+  videoId     String
+  timestampSec Float
+  label       String?
+  createdAt   DateTime @default(now())
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video       Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+}
+
+model Note {
+  id           String @id @default(cuid())
+  userId       String
+  videoId      String
+  timestampSec Float?
+  body         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video        Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+}
+
+model Favourite {
+  id        String   @id @default(cuid())
+  userId    String
+  videoId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId])
+}
+
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  body      String
+  published Boolean  @default(true)
+  authorId  String
+  author    User     @relation("AnnouncementAuthor", fields: [authorId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+model Feedback {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   String
+  message   String
+  createdAt DateTime @default(now())
+}
+
+model Quiz {
+  id        String       @id @default(cuid())
+  videoId   String       @unique
+  video     Video        @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  title     String
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+}
+
+model QuizQuestion {
+  id       String   @id @default(cuid())
+  quizId   String
+  quiz     Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  prompt   String
+  options  String
+  answer   Int
+  order    Int      @default(0)
+}
+
+model QuizAttempt {
+  id        String   @id @default(cuid())
+  quizId    String
+  userId    String
+  score     Int
+  total     Int
+  createdAt DateTime @default(now())
+  quiz      Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
